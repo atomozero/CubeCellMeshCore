@@ -364,7 +364,7 @@ bool processDiscoverRequest(MCPacket* pkt);
 bool processAuthenticatedRequest(MCPacket* pkt);
 
 // CLI (cli/Commands.cpp)
-uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, bool isAdmin);
+uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, bool isAdmin, uint32_t senderTs);
 
 // Authentication
 bool processAnonRequest(MCPacket* pkt);

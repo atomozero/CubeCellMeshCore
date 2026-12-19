@@ -1003,7 +1003,7 @@ void checkSerial() {
  * @param isAdmin true if sender has admin permissions
  * @return Length of response, 0 if command not allowed
  */
-uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, bool isAdmin) {
+uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, bool isAdmin, uint32_t senderTs) {
     CmdCtx ctx = { response, 0, maxLen };
 
     // Try shared dispatcher first
@@ -1049,6 +1049,18 @@ uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, 
             sessionManager.setGuestPassword(pwd); saveConfig();
             RESP_APPEND("guest set\n");
         } else RESP_APPEND("E:0-15\n");
+    }
+    // MeshCore: "clock sync" sets the clock from the sender's message timestamp,
+    // "time <epoch>" sets it explicitly. Admin-only, so backwards moves are allowed
+    // (fixes a clock picked up from a node with a wrong time).
+    else if (strcmp(cmd, "clock sync") == 0 || strncmp(cmd, "time ", 5) == 0) {
+        uint32_t ts = (cmd[0] == 'c') ? senderTs + 1 : strtoul(cmd + 5, NULL, 10);
+        if (ts > 1577836800UL && ts < 4102444800UL) {
+            timeSync.setTime(ts);
+            TimeSync::DateTime dt;
+            TimeSync::timestampToDateTime(ts, dt);
+            RESP_APPEND("OK - clock set: %02d:%02d - %d/%d/%d UTC\n", dt.hour, dt.minute, dt.day, dt.month, dt.year);
+        } else RESP_APPEND("E:time\n");
     }
     else if (strcmp(cmd, "help") == 0 || strcmp(cmd, "?") == 0) {
         RESP_APPEND("status stats time ver clock nodes identity telemetry\n");
