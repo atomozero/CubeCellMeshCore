@@ -514,7 +514,8 @@ static bool dispatchSharedCommand(const char* cmd, CmdCtx& ctx, bool isAdmin) {
     else if (strcmp(cmd, "advert") == 0) {
         sendAdvert(true); CP("adv sent\n");
     }
-    else if (strcmp(cmd, "advert local") == 0) {
+    else if (strcmp(cmd, "advert local") == 0 || strcmp(cmd, "advert.zerohop") == 0 ||
+             strcmp(cmd, "advert zerohop") == 0) {
         sendAdvert(false); CP("adv local\n");
     }
     else if (strcmp(cmd, "ping") == 0) {

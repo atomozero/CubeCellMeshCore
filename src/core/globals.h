@@ -179,6 +179,7 @@ private:
 public:
     void clear();
     bool addIfNew(uint32_t id);
+    bool contains(uint32_t id) const;
 };
 
 extern PacketIdCache packetCache;

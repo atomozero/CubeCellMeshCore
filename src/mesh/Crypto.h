@@ -382,12 +382,13 @@ struct ClientSession {
     uint8_t permissions;                     // Permission level
     uint32_t lastTimestamp;                  // Last seen timestamp (replay protection)
     uint32_t lastActivity;                   // Last activity (millis)
-    uint8_t outPath[8];                      // Return path for direct routing
-    uint8_t outPathLen;                      // Return path length
+    uint8_t outPath[16];                     // Path to the client for direct routing
+    uint8_t outPathLen;                      // Encoded path_len byte, MC_OUT_PATH_UNKNOWN = flood
     bool active;                             // Session active flag
 };
 
 #define MAX_CLIENT_SESSIONS 8
+#define MC_OUT_PATH_UNKNOWN 0xFF             // No path to the client yet: reply by flood
 
 class SessionManager {
 private:
@@ -438,13 +439,12 @@ public:
      * @param password Provided password
      * @param timestamp Request timestamp
      * @param myPrivateKey Our private key (for ECDH)
-     * @param outPath Return path from packet
-     * @param outPathLen Return path length
+     * @param resetPath true if the login came by flood (client has no direct path)
      * @return Permission level (0 = failed, PERM_ACL_ADMIN or PERM_ACL_GUEST)
      */
     uint8_t processLogin(const uint8_t* pubKey, const char* password,
                          uint32_t timestamp, const uint8_t* myPrivateKey,
-                         const uint8_t* outPath, uint8_t outPathLen) {
+                         bool resetPath) {
         // Check passwords
         uint8_t permissions = 0;
 
@@ -500,12 +500,11 @@ public:
         s->lastActivity = millis();
         s->active = true;
 
-        // Store return path (outPathLen is the encoded path_len byte; keep it
-        // only if the whole path fits, a truncated path would be unusable)
-        uint8_t pathBytes = MCPacket::pathByteLenOf(outPathLen);
-        s->outPathLen = (pathBytes <= sizeof(s->outPath)) ? outPathLen : 0;
-        if (s->outPathLen > 0) {
-            memcpy(s->outPath, outPath, pathBytes);
+        // The path TO the client is not the one this packet came through: it
+        // is learned later from the client's PATH packet. A flood login means
+        // the client has no direct route, so forget any old one.
+        if (existingSlot < 0 || resetPath) {
+            s->outPathLen = MC_OUT_PATH_UNKNOWN;
         }
 
         return permissions;

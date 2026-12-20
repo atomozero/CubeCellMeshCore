@@ -163,6 +163,13 @@ bool PacketIdCache::addIfNew(uint32_t id) {
     return true;
 }
 
+bool PacketIdCache::contains(uint32_t id) const {
+    for (uint8_t i = 0; i < MC_PACKET_ID_CACHE; i++) {
+        if (ids[i] == id) return true;
+    }
+    return false;
+}
+
 PacketIdCache packetCache;
 
 //=============================================================================
@@ -253,11 +260,29 @@ void TxQueue::clear() {
 }
 
 bool TxQueue::add(const MCPacket* pkt) {
+    if (pkt->txPriority) {
+        // Replies to clients go ahead of forwarded traffic, FIFO among
+        // themselves. If full, the newest forwarded packet (tail) is dropped.
+        uint8_t at = 0;
+        while (at < count && queue[at].txPriority) at++;
+        if (at >= MC_TX_QUEUE_SIZE) return false;  // Full of pending replies
+        if (count >= MC_TX_QUEUE_SIZE) count = MC_TX_QUEUE_SIZE - 1;
+        for (uint8_t i = count; i > at; i--) {
+            queue[i] = queue[i - 1];
+        }
+        queue[at] = *pkt;
+        count++;
+        return true;
+    }
     if (count >= MC_TX_QUEUE_SIZE) {
-        for (uint8_t i = 0; i < MC_TX_QUEUE_SIZE - 1; i++) {
+        // Full: drop the oldest forwarded packet, never a pending reply
+        uint8_t at = 0;
+        while (at < count && queue[at].txPriority) at++;
+        if (at >= count) return false;
+        for (uint8_t i = at; i < count - 1; i++) {
             queue[i] = queue[i + 1];
         }
-        count = MC_TX_QUEUE_SIZE - 1;
+        count--;
     }
     queue[count++] = *pkt;
     return true;

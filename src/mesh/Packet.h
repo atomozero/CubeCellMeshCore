@@ -126,6 +126,7 @@ struct MCPacket {
     // Metadata (not transmitted)
     uint32_t rxTime;
     int8_t snr;         // SNR * 4 for 0.25dB resolution
+    uint8_t txPriority; // 1 = our own reply to a client: sent first, short fixed delay
     int16_t rssi;
 
     // Check if packet carries transport codes
@@ -236,6 +237,7 @@ struct MCPacket {
         payloadLen = 0;
         rxTime = 0;
         snr = 0;
+        txPriority = 0;
         rssi = 0;
     }
 };
