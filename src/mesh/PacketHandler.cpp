@@ -874,11 +874,15 @@ void processReceivedPacket(MCPacket* pkt) {
     bool consumed = false;  // Packet was for us and handled: never forward
     // Copy of a packet we already handled, echoed back by a neighbour: don't
     // process it again (it would count as a failed login / replayed request)
-    const bool seenBefore = packetCache.contains(getPacketId(pkt));
+    // Also skip a DIRECT packet that still has hops to travel: we are only
+    // overhearing it, the copy meant for us arrives from the last repeater
+    // (MeshCore discards these unless it is the next hop).
+    const bool skipLocal = packetCache.contains(getPacketId(pkt)) ||
+        (pkt->header.isDirect() && pkt->pathHashCount() > 0);
 
     // Handle ANON_REQ (login request)
     if (pkt->header.getPayloadType() == MC_PAYLOAD_ANON_REQ) {
-        if (!seenBefore && pkt->payloadLen >= 51 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        if (!skipLocal && pkt->payloadLen >= 51 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // Rate limit login attempts
             if (!repeaterHelper.allowLogin()) {
                 statsRecordRateLimited();  // Persistent stats
@@ -890,7 +894,7 @@ void processReceivedPacket(MCPacket* pkt) {
     }
     // Handle REQUEST (authenticated request)
     else if (pkt->header.getPayloadType() == MC_PAYLOAD_REQUEST) {
-        if (!seenBefore && pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        if (!skipLocal && pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // Rate limit requests
             if (!repeaterHelper.allowRequest()) {
                 statsRecordRateLimited();  // Persistent stats
@@ -901,7 +905,7 @@ void processReceivedPacket(MCPacket* pkt) {
         }
     }
     // Handle PATH for us: a client telling us the route back to it
-    else if (pkt->header.getPayloadType() == MC_PAYLOAD_PATH_RETURN && !seenBefore &&
+    else if (pkt->header.getPayloadType() == MC_PAYLOAD_PATH_RETURN && !skipLocal &&
              pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
         consumed = processPathReturn(pkt);
     }
@@ -939,7 +943,7 @@ void processReceivedPacket(MCPacket* pkt) {
                 pkt->rssi, pkt->snr / 4, abs(pkt->snr % 4) * 25,
                 pkt->pathLen);
         }
-        else if (!seenBefore && pkt->payloadLen >= 10 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        else if (!skipLocal && pkt->payloadLen >= 10 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // TXT_MSG CLI
             if (!repeaterHelper.allowRequest()) {
                 statsRecordRateLimited();
