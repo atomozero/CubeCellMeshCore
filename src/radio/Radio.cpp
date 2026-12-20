@@ -130,8 +130,10 @@ uint32_t calcRxDelay(uint8_t scoreIdx, uint32_t airtimeMs) {
 }
 
 uint32_t calcTxJitter(uint32_t airtimeMs) {
-    uint32_t slotTime = airtimeMs * 2;
-    return random(0, 7) * slotTime;  // 0-6 slots
+    // Same window as MeshCore's default retransmit delay (tx_delay_factor
+    // 0.5): uniform 0 .. 2.5x airtime. A longer wait only makes this node
+    // repeat after everyone else already did.
+    return random(0, airtimeMs * 5 / 2 + 1);
 }
 
 bool isActivelyReceiving() {

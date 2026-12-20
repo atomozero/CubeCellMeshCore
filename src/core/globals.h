@@ -15,7 +15,7 @@
 //=============================================================================
 #define REPORT_PUBKEY_SIZE      32
 #define MC_TX_QUEUE_SIZE        4
-#define MC_PACKET_ID_CACHE      32
+#define MC_PACKET_ID_CACHE      128
 #define MC_MAX_SEEN_NODES       16
 
 // LED signaling - must be defined here for both main.cpp and globals.cpp
