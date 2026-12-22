@@ -56,7 +56,7 @@ uint32_t tempRadioExpireTime = 0;
 //=============================================================================
 // Configurable forwarding delays
 //=============================================================================
-uint32_t floodAdvertIntervalMs = 0;
+uint32_t floodAdvertIntervalMs = 12UL * 3600000UL;  // Flood ADVERT every 12 h (MeshCore default), local ones in between
 uint32_t lastFloodAdvertTime = 0;
 uint16_t configTxDelayFactor = 100;
 uint16_t configRxDelayFactor = 100;

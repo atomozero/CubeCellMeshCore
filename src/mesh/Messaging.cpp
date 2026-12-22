@@ -138,6 +138,7 @@ void sendAdvert(bool flood) {
     if (transmitPacket(&pkt)) {
         LOG(TAG_ADVERT " TX ok\n\r");
         advertGen.markSent();
+        if (flood) pendingAdvertTime = 0;  // The post-sync ADVERT would be a repeat
         advTxCount++;
     } else {
         LOG(TAG_ADVERT " TX fail\n\r");

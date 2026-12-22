@@ -68,7 +68,7 @@
 // Buffer sizes
 #define MC_RX_BUFFER_SIZE   256
 #define MC_TX_QUEUE_SIZE    4
-#define MC_PACKET_ID_CACHE  32
+#define MC_PACKET_ID_CACHE  128
 
 // Timing
 #define MC_TX_DELAY_MIN     50      // ms minimum delay before TX
