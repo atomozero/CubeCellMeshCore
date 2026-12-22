@@ -12,6 +12,13 @@
 #define MC_MAX_PATH_SIZE        64
 #define MC_MAX_PAYLOAD_SIZE     184     // MeshCore MAX_PACKET_PAYLOAD
 
+// Path hash size (bytes, 1-3) for packets this node originates (ADVERT, flood msgs).
+// Forwarded packets keep the hash size chosen by their originator.
+#ifndef MC_PATH_HASH_SIZE
+#define MC_PATH_HASH_SIZE       1
+#endif
+#define MC_PATH_LEN_EMPTY       ((uint8_t)((MC_PATH_HASH_SIZE - 1) << 6))  // 0 hops + hash-size bits
+
 // Header bit masks and shifts
 #define MC_HEADER_ROUTE_MASK    0x03
 #define MC_HEADER_ROUTE_SHIFT   0

@@ -317,7 +317,7 @@ public:
         pkt->header.set(routeType, MC_PAYLOAD_ADVERT, MC_PAYLOAD_VER_1);
 
         // Path starts empty for new ADVERT
-        pkt->pathLen = 0;
+        pkt->pathLen = MC_PATH_LEN_EMPTY;
 
         // Build payload
         uint8_t* payload = pkt->payload;
