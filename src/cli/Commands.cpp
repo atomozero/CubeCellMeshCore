@@ -497,19 +497,23 @@ static bool dispatchSharedCommand(const char* cmd, CmdCtx& ctx, bool isAdmin) {
     }
     else if (strncmp(cmd, "set advert.interval ", 20) == 0) {
         uint32_t minutes = strtoul(cmd + 20, NULL, 10);
-        if (minutes >= 1 && minutes <= 1440) {
+        // Stored as minutes in one byte: larger values would not survive a reboot
+        if (minutes >= 1 && minutes <= 255) {
             advertGen.setInterval(minutes * 60000);
             saveConfig();
             CP("int:%lum\n", minutes);
-        } else CP("E:1-1440\n");
+        } else CP("E:1-255\n");
     }
     else if (strncmp(cmd, "advert interval ", 16) == 0) {
         uint32_t interval = strtoul(cmd + 16, NULL, 10);
-        if (interval >= 60 && interval <= 86400) {
+        // Stored as whole minutes in one byte: round down so the saved value
+        // is the one in use
+        if (interval >= 60 && interval <= 15300) {
+            interval -= interval % 60;
             advertGen.setInterval(interval * 1000);
             saveConfig();
             CP("int:%lus\n", interval);
-        } else CP("E:60-86400\n");
+        } else CP("E:60-15300\n");
     }
     else if (strcmp(cmd, "advert") == 0) {
         sendAdvert(true); CP("adv sent\n");
