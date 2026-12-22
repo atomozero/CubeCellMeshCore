@@ -30,6 +30,7 @@
 
 // Region presets - uncomment one
 #define MC_REGION_EU868             // Europe 868MHz
+//#define MC_REGION_CL915           // Chile 915-928MHz
 //#define MC_REGION_US915           // USA 915MHz
 //#define MC_REGION_AU915           // Australia 915MHz
 
@@ -37,6 +38,7 @@
 // Default: MeshCore "EU/UK Narrow" preset (869.618 MHz from MeshCore app)
 // Change MC_FREQUENCY to match your network if different
 #ifdef MC_REGION_EU868
+    #define MC_REGION_LABEL     "EU868"
     #define MC_FREQUENCY        869.618f    // MHz - EU/UK Narrow (MeshCore app)
     #define MC_BANDWIDTH        62.5f       // kHz (narrow)
     #define MC_SPREADING        8           // SF8
@@ -45,7 +47,18 @@
     #define MC_PREAMBLE_LEN     16
 #endif
 
+#ifdef MC_REGION_CL915
+    #define MC_REGION_LABEL     "CL915"
+    #define MC_FREQUENCY        927.875f    // MHz - Chile MeshCore network
+    #define MC_BANDWIDTH        62.5f       // kHz (narrow)
+    #define MC_SPREADING        8           // SF8
+    #define MC_CODING_RATE      5           // 4/5
+    #define MC_TX_POWER         21          // dBm (max HTCC-AB01 hardware)
+    #define MC_PREAMBLE_LEN     16
+#endif
+
 #ifdef MC_REGION_US915
+    #define MC_REGION_LABEL     "US915"
     #define MC_FREQUENCY        910.525f    // MHz
     #define MC_BANDWIDTH        62.5f       // kHz (narrow)
     #define MC_SPREADING        7           // SF7
@@ -55,6 +68,7 @@
 #endif
 
 #ifdef MC_REGION_AU915
+    #define MC_REGION_LABEL     "AU915"
     #define MC_FREQUENCY        916.525f    // MHz
     #define MC_BANDWIDTH        62.5f       // kHz (narrow)
     #define MC_CODING_RATE      5           // 4/5
