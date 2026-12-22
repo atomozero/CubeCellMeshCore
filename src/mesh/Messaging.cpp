@@ -220,7 +220,7 @@ void sendDirectMessage(const char* recipientName, const char* message) {
 
     // Header: FLOOD + TXT_MSG type
     pkt.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_PLAIN, MC_PAYLOAD_VER_1);
-    pkt.pathLen = 0;
+    pkt.pathLen = MC_PATH_LEN_EMPTY;
 
     // Payload: [dest_hash 1B][src_hash 1B][MAC+ciphertext]
     uint16_t pos = 0;
@@ -287,7 +287,7 @@ bool sendEncryptedToAdmin(const uint8_t* destPubKey, const char* text, uint16_t 
     MCPacket pkt;
     pkt.clear();
     pkt.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_PLAIN, MC_PAYLOAD_VER_1);
-    pkt.pathLen = 0;
+    pkt.pathLen = MC_PATH_LEN_EMPTY;
     pkt.payload[0] = destPubKey[0];
     pkt.payload[1] = nodeIdentity.getNodeHash();
     memcpy(&pkt.payload[2], encrypted, encLen);

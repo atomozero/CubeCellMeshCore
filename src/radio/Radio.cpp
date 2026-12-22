@@ -145,8 +145,10 @@ bool isActivelyReceiving() {
             activeReceiveStart = now;
         } else if ((now - activeReceiveStart > 2 * preambleTimeMsec) &&
                    !(irq & RADIOLIB_SX126X_IRQ_HEADER_VALID)) {
-            // False preamble detection
+            // False preamble detection: restart RX to clear the sticky
+            // PREAMBLE_DETECTED flag (unless a packet just completed)
             activeReceiveStart = 0;
+            if (!dio1Flag) startReceive();
             return false;
         } else if (now - activeReceiveStart > maxPacketTimeMsec) {
             // Timeout, should have received by now

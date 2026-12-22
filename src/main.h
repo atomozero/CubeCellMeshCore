@@ -73,6 +73,7 @@
 // Timing
 #define MC_TX_DELAY_MIN     50      // ms minimum delay before TX
 #define MC_TX_DELAY_MAX     500     // ms maximum random delay
+#define MC_REPLY_DELAY_MS   300     // ms before our replies to clients (MeshCore SERVER_RESPONSE_DELAY)
 #define MC_MIN_RSSI_FORWARD -120    // dBm minimum RSSI to forward a packet
 
 // Watchdog and error recovery
@@ -369,5 +370,3 @@ uint16_t processRemoteCommand(const char* cmd, char* response, uint16_t maxLen, 
 // Authentication
 bool processAnonRequest(MCPacket* pkt);
 bool processTxtMsgCLI(MCPacket* pkt);
-bool sendLoginResponse(const uint8_t* clientPubKey, const uint8_t* sharedSecret,
-                       bool isAdmin, uint8_t permissions, const uint8_t* outPath, uint8_t outPathLen);

@@ -290,6 +290,111 @@ bool processDiscoverRequest(MCPacket* pkt) {
     return true;
 }
 
+// Queue our own reply to a client: sent ahead of forwarded traffic with a
+// short fixed delay, and remembered so neighbours' echoes aren't re-flooded.
+static void queueReply(MCPacket* pkt) {
+    pkt->txPriority = 1;
+    packetCache.addIfNew(getPacketId(pkt));
+    txQueue.add(pkt);
+}
+
+/**
+ * Encrypt and send a reply to a logged-in client, routed like MeshCore does:
+ *
+ * - Request came by FLOOD and pathReturn is set: flood a PATH packet carrying
+ *   the path the request travelled, with the reply embedded. The client
+ *   stores that path and switches to DIRECT routing, and answers with its own
+ *   PATH packet from which we learn the route back (processPathReturn).
+ * - Otherwise: plain datagram of 'type', DIRECT along the client's path if we
+ *   know it, FLOOD if not.
+ *
+ * PATH plaintext: [path_len:1][path][extra_type:1][extra...]
+ *
+ * @param data Plaintext reply (timestamp/tag first)
+ * @return Payload length of the queued packet, 0 on failure
+ */
+static uint8_t sendReply(ClientSession* s, const MCPacket* rx, uint8_t type,
+                         bool pathReturn, const uint8_t* data, uint16_t len) {
+    MCPacket resp;
+    resp.clear();
+    resp.payload[0] = s->pubKey[0];                  // Destination (client)
+    resp.payload[1] = nodeIdentity.getNodeHash();    // Source (us)
+
+    bool rxFlood = rx->header.isFlood();
+    // A client that floods has no working direct route: drop ours too
+    if (rxFlood) s->outPathLen = MC_OUT_PATH_UNKNOWN;
+
+    uint8_t pathBytes = rx->pathByteLen();
+    uint16_t encLen;
+
+    // Largest plaintext that still fits: payload - hashes(2) - MAC(2), whole AES blocks
+    const uint16_t maxPlain = ((MC_MAX_PAYLOAD_SIZE - 4) / 16) * 16;
+
+    if (pathReturn && rxFlood && (uint16_t)(2 + pathBytes + len) <= maxPlain) {
+        uint8_t plain[maxPlain];
+        plain[0] = rx->pathLen;
+        memcpy(&plain[1], rx->path, pathBytes);
+        plain[1 + pathBytes] = type;
+        memcpy(&plain[2 + pathBytes], data, len);
+        encLen = meshCrypto.encryptResponse(&resp.payload[2], plain, 2 + pathBytes + len,
+                                            s->sharedSecret);
+        resp.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_PATH_RETURN, MC_PAYLOAD_VER_1);
+        resp.pathLen = MC_PATH_LEN_EMPTY;
+    } else {
+        if (len > maxPlain) return 0;
+        encLen = meshCrypto.encryptResponse(&resp.payload[2], data, len, s->sharedSecret);
+        if (s->outPathLen != MC_OUT_PATH_UNKNOWN) {
+            resp.header.set(MC_ROUTE_DIRECT, type, MC_PAYLOAD_VER_1);
+            resp.pathLen = s->outPathLen;
+            memcpy(resp.path, s->outPath, MCPacket::pathByteLenOf(s->outPathLen));
+        } else {
+            resp.header.set(MC_ROUTE_FLOOD, type, MC_PAYLOAD_VER_1);
+            resp.pathLen = MC_PATH_LEN_EMPTY;
+        }
+    }
+
+    if (encLen == 0) return 0;
+    resp.payloadLen = 2 + encLen;
+    queueReply(&resp);
+    return resp.payloadLen;
+}
+
+/**
+ * Process a PATH packet addressed to us: a client telling us the route to
+ * reach it. Plaintext: [path_len:1][path][extra_type:1][extra...]
+ *
+ * @return true if it came from one of our sessions (packet consumed)
+ */
+static bool processPathReturn(MCPacket* pkt) {
+    uint8_t srcHash = pkt->payload[1];
+    uint8_t data[96];
+
+    for (uint8_t i = 0; i < MAX_CLIENT_SESSIONS; i++) {
+        ClientSession* s = const_cast<ClientSession*>(sessionManager.getSession(i));
+        if (!s || !s->active || s->pubKey[0] != srcHash) continue;
+
+        uint16_t len = meshCrypto.MACThenDecrypt(
+            data, sizeof(data), &pkt->payload[2], pkt->payloadLen - 2,
+            s->sharedSecret, s->sharedSecret);
+        if (len == 0) continue;
+
+        uint8_t raw = data[0];
+        uint8_t pathBytes = MCPacket::pathByteLenOf(raw);
+        if (MCPacket::isValidPathLen(raw) && (uint16_t)(1 + pathBytes) < len &&
+            pathBytes <= sizeof(s->outPath)) {
+            memcpy(s->outPath, &data[1], pathBytes);
+            s->outPathLen = raw;
+            LOG(TAG_AUTH " Path %02X h=%d\n\r", srcHash, raw & 63);
+        } else {
+            s->outPathLen = MC_OUT_PATH_UNKNOWN;  // Too long to store: keep flooding
+            LOG(TAG_AUTH " Path %02X n/a\n\r", srcHash);
+        }
+        s->lastActivity = millis();
+        return true;
+    }
+    return false;
+}
+
 //=============================================================================
 // TXT_MSG CLI Command handling (MC_PAYLOAD_PLAIN with TXT_TYPE_CLI)
 //=============================================================================
@@ -425,29 +530,11 @@ bool processTxtMsgCLI(MCPacket* pkt) {
         responseLen += cliLen;
     }
 
-    // Encrypt response
-    uint8_t encryptedResponse[160];
-    uint16_t encLen = meshCrypto.encryptResponse(
-        encryptedResponse, responseData, responseLen, session->sharedSecret);
-
-    if (encLen == 0) {
+    // CLI replies are plain TXT_MSG datagrams (direct if we know the path)
+    uint8_t respLen = sendReply(session, pkt, MC_PAYLOAD_PLAIN, false, responseData, responseLen);
+    if (respLen == 0) {
         return false;
     }
-
-    // Build response packet (TXT_MSG / MC_PAYLOAD_PLAIN)
-    MCPacket respPkt;
-    respPkt.clear();
-    respPkt.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_PLAIN, MC_PAYLOAD_VER_1);
-    respPkt.pathLen = 0;
-
-    // Payload: [dest_hash:1][src_hash:1][encrypted]
-    respPkt.payload[0] = srcHash;                        // Destination (client)
-    respPkt.payload[1] = nodeIdentity.getNodeHash();     // Source (us)
-    memcpy(&respPkt.payload[2], encryptedResponse, encLen);
-    respPkt.payloadLen = 2 + encLen;
-
-    // Queue for transmission
-    txQueue.add(&respPkt);
 
     // Handle reboot command
     if (strcmp(cmdStr, "reboot") == 0) {
@@ -455,7 +542,7 @@ bool processTxtMsgCLI(MCPacket* pkt) {
         rebootTime = millis() + 500;
     }
 
-    LOG(TAG_AUTH " Resp %dB\n\r", respPkt.payloadLen);
+    LOG(TAG_AUTH " Resp %dB\n\r", respLen);
     return true;
 }
 
@@ -652,31 +739,11 @@ bool processAuthenticatedRequest(MCPacket* pkt) {
             return false;
     }
 
-    // Encrypt response
-    uint8_t encryptedResponse[160];
-    uint16_t encLen = meshCrypto.encryptResponse(
-        encryptedResponse, responseData, responseLen, session->sharedSecret);
-
-    if (encLen == 0) {
+    // Reply; a flooded request gets it inside a PATH packet so the client
+    // learns the direct route
+    if (sendReply(session, pkt, MC_PAYLOAD_RESPONSE, true, responseData, responseLen) == 0) {
         return false;
     }
-
-    // Build response packet
-    MCPacket respPkt;
-    respPkt.clear();
-
-    // Use FLOOD route for response (client may not have direct path)
-    respPkt.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_RESPONSE, MC_PAYLOAD_VER_1);
-    respPkt.pathLen = 0;
-
-    // Payload: [dest_hash:1][src_hash:1][encrypted]
-    respPkt.payload[0] = srcHash;                        // Destination (client)
-    respPkt.payload[1] = nodeIdentity.getNodeHash();     // Source (us)
-    memcpy(&respPkt.payload[2], encryptedResponse, encLen);
-    respPkt.payloadLen = 2 + encLen;
-
-    // Queue for transmission
-    txQueue.add(&respPkt);
 
     return true;
 }
@@ -684,63 +751,6 @@ bool processAuthenticatedRequest(MCPacket* pkt) {
 //=============================================================================
 // Authentication - ANON_REQ / LOGIN handling
 //=============================================================================
-
-/**
- * Send encrypted LOGIN response to client
- *
- * @param clientPubKey Client's public key (32 bytes)
- * @param sharedSecret Pre-computed shared secret with client
- * @param isAdmin true if admin login successful
- * @param permissions Permission byte
- * @param outPath Return path to client
- * @param outPathLen Return path length
- * @return true if response sent successfully
- */
-bool sendLoginResponse(const uint8_t* clientPubKey, const uint8_t* sharedSecret,
-                       bool isAdmin, uint8_t permissions,
-                       const uint8_t* outPath, uint8_t outPathLen) {
-    // Build response data
-    uint8_t responseData[16];
-    // Use unique timestamp (current + 1 to ensure it's always newer)
-    uint32_t responseTs = timeSync.getTimestamp() + 1;
-    uint8_t responseLen = MeshCrypto::buildLoginOKResponse(
-        responseData,
-        responseTs,
-        isAdmin,
-        permissions,
-        60,  // Keep-alive interval (ignored)
-        2    // Firmware version: 2.x
-    );
-
-    // Encrypt response
-    uint8_t encryptedResponse[64];
-    uint16_t encLen = meshCrypto.encryptResponse(
-        encryptedResponse, responseData, responseLen, sharedSecret);
-
-    if (encLen == 0) {
-        return false;
-    }
-
-    // Build response packet
-    MCPacket respPkt;
-    respPkt.clear();
-
-    // Use FLOOD route for response (client may not have direct path)
-    // MeshCore always uses sendFlood for login responses
-    respPkt.header.set(MC_ROUTE_FLOOD, MC_PAYLOAD_RESPONSE, MC_PAYLOAD_VER_1);
-    respPkt.pathLen = 0;  // Flood has no path
-
-    // Payload: [dest_hash:1][src_hash:1][MAC:2][ciphertext]
-    respPkt.payload[0] = clientPubKey[0];  // Destination hash
-    respPkt.payload[1] = nodeIdentity.getNodeHash();  // Source hash (our hash)
-    memcpy(&respPkt.payload[2], encryptedResponse, encLen);
-    respPkt.payloadLen = 2 + encLen;
-
-    // Queue for transmission
-    txQueue.add(&respPkt);
-
-    return true;
-}
 
 /**
  * Process ANON_REQ (anonymous login request)
@@ -799,8 +809,7 @@ bool processAnonRequest(MCPacket* pkt) {
         password,
         timestamp,
         nodeIdentity.getPrivateKey(),
-        pkt->path,
-        pkt->pathLen
+        pkt->header.isFlood()
     );
 
     // Clear password from memory
@@ -832,15 +841,19 @@ bool processAnonRequest(MCPacket* pkt) {
         return false;
     }
 
-    // Send encrypted response
-    return sendLoginResponse(
-        ephemeralPub,
-        session->sharedSecret,
+    // Build LOGIN_OK reply (unique timestamp: current + 1)
+    uint8_t responseData[16];
+    uint8_t responseLen = MeshCrypto::buildLoginOKResponse(
+        responseData,
+        timeSync.getTimestamp() + 1,
         isAdmin,
         permissions,
-        pkt->path,
-        pkt->pathLen
+        60,  // Keep-alive interval (ignored)
+        2    // Firmware version: 2.x
     );
+
+    // A flooded login is answered inside a PATH packet (client learns the route)
+    return sendReply(session, pkt, MC_PAYLOAD_RESPONSE, true, responseData, responseLen) != 0;
 }
 
 void processReceivedPacket(MCPacket* pkt) {
@@ -858,29 +871,43 @@ void processReceivedPacket(MCPacket* pkt) {
         pkt->pathLen, pkt->payloadLen,
         pkt->rssi, pkt->snr / 4, abs(pkt->snr % 4) * 25);
 
+    bool consumed = false;  // Packet was for us and handled: never forward
+    // Copy of a packet we already handled, echoed back by a neighbour: don't
+    // process it again (it would count as a failed login / replayed request)
+    // Also skip a DIRECT packet that still has hops to travel: we are only
+    // overhearing it, the copy meant for us arrives from the last repeater
+    // (MeshCore discards these unless it is the next hop).
+    const bool skipLocal = packetCache.contains(getPacketId(pkt)) ||
+        (pkt->header.isDirect() && pkt->pathHashCount() > 0);
+
     // Handle ANON_REQ (login request)
     if (pkt->header.getPayloadType() == MC_PAYLOAD_ANON_REQ) {
-        if (pkt->payloadLen >= 51 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        if (!skipLocal && pkt->payloadLen >= 51 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // Rate limit login attempts
             if (!repeaterHelper.allowLogin()) {
                 statsRecordRateLimited();  // Persistent stats
                 LOG(TAG_AUTH " Login lim\n\r");
-            } else {
-                processAnonRequest(pkt);
+            } else if (processAnonRequest(pkt)) {
+                consumed = true;
             }
         }
     }
     // Handle REQUEST (authenticated request)
     else if (pkt->header.getPayloadType() == MC_PAYLOAD_REQUEST) {
-        if (pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        if (!skipLocal && pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // Rate limit requests
             if (!repeaterHelper.allowRequest()) {
                 statsRecordRateLimited();  // Persistent stats
                 LOG(TAG_AUTH " Req lim\n\r");
-            } else {
-                processAuthenticatedRequest(pkt);
+            } else if (processAuthenticatedRequest(pkt)) {
+                consumed = true;
             }
         }
+    }
+    // Handle PATH for us: a client telling us the route back to it
+    else if (pkt->header.getPayloadType() == MC_PAYLOAD_PATH_RETURN && !skipLocal &&
+             pkt->payloadLen >= 20 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        consumed = processPathReturn(pkt);
     }
     // Handle MC_PAYLOAD_PLAIN: directed ping/pong or TXT_MSG CLI
     else if (pkt->header.getPayloadType() == MC_PAYLOAD_PLAIN) {
@@ -916,13 +943,13 @@ void processReceivedPacket(MCPacket* pkt) {
                 pkt->rssi, pkt->snr / 4, abs(pkt->snr % 4) * 25,
                 pkt->pathLen);
         }
-        else if (pkt->payloadLen >= 10 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
+        else if (!skipLocal && pkt->payloadLen >= 10 && pkt->payload[0] == nodeIdentity.getNodeHash()) {
             // TXT_MSG CLI
             if (!repeaterHelper.allowRequest()) {
                 statsRecordRateLimited();
                 LOG(TAG_AUTH " TXT lim\n\r");
-            } else {
-                processTxtMsgCLI(pkt);
+            } else if (processTxtMsgCLI(pkt)) {
+                consumed = true;
             }
         }
     }
@@ -1117,8 +1144,14 @@ void processReceivedPacket(MCPacket* pkt) {
         }
     }
 
+    // Handled by us: remember it so echoed copies are neither processed again
+    // nor forwarded
+    if (consumed) {
+        packetCache.addIfNew(getPacketId(pkt));
+    }
+
     // Check if we should forward
-    if (shouldForward(pkt)) {
+    if (!consumed && shouldForward(pkt)) {
         // Rate limit forwarding
         if (!repeaterHelper.allowForward()) {
             statsRecordRateLimited();  // Persistent stats

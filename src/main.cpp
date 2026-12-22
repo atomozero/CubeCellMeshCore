@@ -207,7 +207,11 @@ void loop() {
             // SNR adaptive delay using per-packet SNR
             uint32_t airtime = calculatePacketAirtime(pkt.getTotalSize());
             uint32_t txDelay;
-            if (pkt.header.isDirect()) {
+            if (pkt.txPriority) {
+                // Our own reply to a client (login/request/CLI): short fixed
+                // delay like MeshCore's SERVER_RESPONSE_DELAY, no flood jitter
+                txDelay = MC_REPLY_DELAY_MS;
+            } else if (pkt.header.isDirect()) {
                 // DIRECT: half jitter only (higher priority), scaled by direct.txdelay
                 txDelay = MC_TX_DELAY_MIN + calcTxJitter(airtime) / 2 * configDirectTxDelay / 100;
             } else {
@@ -217,35 +221,47 @@ void loop() {
                         + calcTxJitter(airtime) * configTxDelayFactor / 100;
             }
             // Apply airtime factor (tenths: 10=1.0x)
-            if (configAirtimeFactor != 10 && configAirtimeFactor > 0) {
+            if (!pkt.txPriority && configAirtimeFactor != 10 && configAirtimeFactor > 0) {
                 txDelay = txDelay * configAirtimeFactor / 10;
             }
             LOG(TAG_TX " Wait %lums\n\r", txDelay);
 
-            activeReceiveStart = 0;
             uint32_t start = millis();
             bool aborted = false;
 
+            // Wait out the delay; a packet arriving meanwhile is processed first.
+            // Don't touch the radio when aborting: startReceive() would clear
+            // dio1Flag and the IRQ status and the received packet would be lost.
             while (millis() - start < txDelay) {
                 feedWatchdog();
-
-                // Check for new packet or active reception
-                if (dio1Flag || isActivelyReceiving()) {
-                    LOG(TAG_TX " Busy\n\r");
-                    txQueue.add(&pkt);  // Re-queue packet
+                if (dio1Flag) {
                     aborted = true;
                     break;
                 }
                 delay(5);
             }
 
-            if (!aborted && !dio1Flag && !isActivelyReceiving()) {
-                ledGreenBlink();  // Green blink when forwarding
-                transmitPacket(&pkt);
+            // Channel busy: wait (bounded) for the reception in progress to end.
+            // isActivelyReceiving() drops false preamble detections by itself,
+            // and after maxPacketTimeMsec we transmit anyway (like MeshCore).
+            if (!aborted && isActivelyReceiving()) {
+                LOG(TAG_TX " Busy\n\r");
+                uint32_t busyStart = millis();
+                while (!dio1Flag && isActivelyReceiving() &&
+                       millis() - busyStart < maxPacketTimeMsec) {
+                    feedWatchdog();
+                    delay(5);
+                }
+                if (dio1Flag) aborted = true;
             }
 
-            // Always ensure we're back in RX mode
-            startReceive();
+            if (aborted) {
+                txQueue.add(&pkt);  // Re-queue, retried after the RX is handled
+            } else {
+                ledGreenBlink();  // Green blink when forwarding
+                transmitPacket(&pkt);
+                startReceive();  // Back to RX mode
+            }
         }
     }
 
