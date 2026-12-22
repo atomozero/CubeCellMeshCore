@@ -31,7 +31,7 @@ void setup() {
     delay(1000);
 #endif
 
-    LOG_RAW("\n\rCubeCellMeshCore v%s EU868\n\r", FIRMWARE_VERSION);
+    LOG_RAW("\n\rCubeCellMeshCore v%s " MC_REGION_LABEL "\n\r", FIRMWARE_VERSION);
 
     // Load configuration from EEPROM
     loadConfig();
