@@ -404,7 +404,7 @@ bool processTxtMsgCLI(MCPacket* pkt) {
 
     // Process command
     char cliResponse[96];
-    uint16_t cliLen = processRemoteCommand(cmdStr, cliResponse, sizeof(cliResponse), true);
+    uint16_t cliLen = processRemoteCommand(cmdStr, cliResponse, sizeof(cliResponse), true, timestamp);
 
     // Build response: [timestamp:4][txt_type:1][response_text]
     uint8_t responseData[128];
@@ -631,7 +631,7 @@ bool processAuthenticatedRequest(MCPacket* pkt) {
                 // Process command and get response
                 char cliResponse[96];  // Reduced from 128 to save stack
                 bool isAdmin = (session->permissions == PERM_ACL_ADMIN);
-                uint16_t cliLen = processRemoteCommand(cmdStr, cliResponse, sizeof(cliResponse), isAdmin);
+                uint16_t cliLen = processRemoteCommand(cmdStr, cliResponse, sizeof(cliResponse), isAdmin, timestamp);
 
                 // Append CLI response to responseData (after timestamp)
                 if (cliLen > 0 && responseLen + cliLen < sizeof(responseData)) {
