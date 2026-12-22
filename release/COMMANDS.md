@@ -131,7 +131,7 @@ Automatic transmission power adjustment based on neighbour link quality:
 |---------|-------------|
 | `advert` | Send ADVERT packet immediately (flood) |
 | `advert local` | Send ADVERT packet (direct, 0-hop only) |
-| `set advert.interval <min>` | Set ADVERT interval in minutes (1-1440) **MeshCore** |
+| `set advert.interval <min>` | Set ADVERT interval in minutes (1-255) **MeshCore** |
 | `advert interval` | Show current interval and next scheduled |
 | `ping` | Send broadcast test packet (FLOOD) |
 | `ping <hash>` | Directed ping to node by hex hash, auto-PONG reply |

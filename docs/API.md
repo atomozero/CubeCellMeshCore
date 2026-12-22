@@ -254,7 +254,7 @@ Automatic transmission power adjustment based on neighbour SNR:
 | `location <lat> <lon>` | Set GPS coordinates |
 | `location clear` | Clear location |
 | `nodetype chat\|repeater` | Set node type |
-| `advert interval <sec>` | Set ADVERT interval (60-86400) |
+| `advert interval <sec>` | Set ADVERT interval (60-15300, whole minutes) |
 | `password admin <pw>` | Set admin password |
 | `password guest <pw>` | Set guest password |
 | `time <unix>` | Manually set time |

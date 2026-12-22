@@ -68,11 +68,12 @@ void setup() {
 
     // Initialize ADVERT generator with time sync
     advertGen.begin(&nodeIdentity, &timeSync);
-    advertGen.setInterval(ADVERT_INTERVAL_MS);
+    // Interval: loadConfig() already applied the saved value (default 5 min);
+    // setting it here again would undo `set advert.interval` on every boot
     advertGen.setEnabled(ADVERT_ENABLED);
     LOG(TAG_INFO " ADV: %s %lus\n\r",
         ADVERT_ENABLED ? "on" : "off",
-        ADVERT_INTERVAL_MS / 1000);
+        advertGen.getInterval() / 1000);
 
     // Initialize telemetry
     telemetry.begin(&rxCount, &txCount, &fwdCount, &errCount, &lastRssi, &lastSnr);
